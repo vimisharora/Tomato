@@ -9,6 +9,7 @@ dependencies = [
     "redis",
     "pyjwt",
     "pydantic-settings",
+    "vercel-queue",
 ]
 
 [project.optional-dependencies]
@@ -16,3 +17,9 @@ dev = ["pytest", "httpx"]
 
 [tool.setuptools]
 packages = []
+
+[tool.vercel]
+entrypoint = "app.main:app"
+
+[[tool.vercel.subscribers]]
+entrypoint = "worker"
