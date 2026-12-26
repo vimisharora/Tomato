@@ -3,6 +3,8 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response
 from app.connections import pool, redis
+from app.errors import ErrorResponse, add_error_handlers
+from app.routers import auth, eval
 
 logger = logging.getLogger(__name__)
 
@@ -14,7 +16,15 @@ async def lifespan(app: FastAPI):
     await redis.aclose()
 
 
-app = FastAPI(title="Tomato", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="Tomato",
+    version="0.1.0",
+    lifespan=lifespan,
+    responses={422: {"model": ErrorResponse, "description": "The request is not valid"}},
+)
+add_error_handlers(app)
+app.include_router(auth.router)
+app.include_router(eval.router)
 
 
 @app.get("/health")
