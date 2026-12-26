@@ -48,3 +48,17 @@ def actors(client: TestClient) -> dict:
     response = client.post("/api/eval/actors", json=body)
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def bearer(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def assert_error(response, status: int, code: str) -> dict:
+    """Check the status, the code and the one error format."""
+    assert response.status_code == status, response.text
+    body = response.json()
+    assert set(body) == {"error"}
+    assert set(body["error"]) == {"code", "message", "details"}
+    assert body["error"]["code"] == code
+    return body["error"]

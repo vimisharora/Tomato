@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Response
 from app.connections import pool, redis
 from app.errors import ErrorResponse, add_error_handlers
-from app.routers import auth, eval
+from app.routers import auth, eval, orders
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,7 @@ app = FastAPI(
 )
 add_error_handlers(app)
 app.include_router(auth.router)
+app.include_router(orders.router)
 app.include_router(eval.router)
 
 

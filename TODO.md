@@ -9,8 +9,8 @@
 - [x] Database schema and migrations
 - [x] Auth and roles: customer, restaurant, rider, admin
 - [x] Input validation and one error format
-- [ ] Orders with idempotent creation
-- [ ] Order state machine and cancellation rules
+- [x] Orders with idempotent creation
+- [x] Order state machine and cancellation rules
 - [ ] Signed payment webhook
 - [ ] Rider locations and offline detection
 - [ ] Dispatch: nearest rider, 30-second offers, retries

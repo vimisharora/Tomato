@@ -8,6 +8,7 @@ import pytest
 from app.auth import CurrentUser, create_token, require_role
 from app.config import settings
 from app.errors import AppError
+from conftest import assert_error, bearer
 from seed_admin import AdminSettings, seed_admin
 
 PASSWORD = "correct horse battery"
@@ -21,19 +22,6 @@ def new_account(**changes) -> dict:
         "password": PASSWORD,
     }
     return body | changes
-
-
-def bearer(token: str) -> dict:
-    return {"Authorization": f"Bearer {token}"}
-
-
-def assert_error(response, status: int, code: str) -> dict:
-    assert response.status_code == status, response.text
-    body = response.json()
-    assert set(body) == {"error"}
-    assert set(body["error"]) == {"code", "message", "details"}
-    assert body["error"]["code"] == code
-    return body["error"]
 
 
 @pytest.mark.parametrize(
