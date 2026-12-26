@@ -6,9 +6,9 @@
 - [x] Queue worker with delayed messages
 
 ## Core
-- [ ] Database schema and migrations
-- [ ] Auth and roles: customer, restaurant, rider, admin
-- [ ] Input validation and one error format
+- [x] Database schema and migrations
+- [x] Auth and roles: customer, restaurant, rider, admin
+- [x] Input validation and one error format
 - [ ] Orders with idempotent creation
 - [ ] Order state machine and cancellation rules
 - [ ] Signed payment webhook

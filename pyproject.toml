@@ -8,6 +8,7 @@ dependencies = [
     "psycopg[binary,pool]",
     "redis",
     "pyjwt",
+    "argon2-cffi",
     "pydantic-settings",
     "vercel-queue",
 ]
@@ -21,5 +22,12 @@ packages = []
 [tool.vercel]
 entrypoint = "app.main:app"
 
+[tool.vercel.scripts]
+build = "python scripts/build.py"
+
 [[tool.vercel.subscribers]]
 entrypoint = "worker"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "scripts"]
