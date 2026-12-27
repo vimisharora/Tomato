@@ -7,78 +7,9 @@ import pytest
 
 from app.auth import create_token
 from app.order_rules import OrderStatus, is_legal, roles_for
-from conftest import assert_error, bearer
+from world import ITEMS, assert_error, bearer
 
 STATUSES = get_args(OrderStatus)
-ITEMS = [
-    {"name": "Masala dosa", "quantity": 2, "price": 100.10},
-    {"name": "Filter coffee", "quantity": 1, "price": 50.30},
-]
-
-
-class World:
-    """One customer, restaurant and rider, with shortcuts for the order endpoints."""
-
-    def __init__(self, client, db, actors):
-        self.client, self.db = client, db
-        self.customer = actors["customers"][0]
-        self.restaurant = actors["restaurants"][0]
-        self.rider, self.other_rider = actors["riders"]
-        self.admin = {"token": create_token(uuid4(), "admin")}
-
-    def body(self, **changes) -> dict:
-        body = {
-            "restaurant_id": self.restaurant["id"],
-            "items": ITEMS,
-            "dropoff": {"lat": 12.98, "lng": 77.6},
-        }
-        return body | changes
-
-    def create(self, key: str | None = None, actor: dict | None = None, **changes):
-        headers = bearer((actor or self.customer)["token"])
-        headers["Idempotency-Key"] = key or uuid4().hex
-        return self.client.post("/api/orders", json=self.body(**changes), headers=headers)
-
-    def order_at(self, status: str, paid: bool = True) -> str:
-        """An order already in this status, with the rider assigned from READY onwards."""
-        order_id = self.create().json()["id"]
-        rider = self.rider["id"] if status in ("READY", "PICKED_UP", "DELIVERED") else None
-        self.db.execute(
-            "UPDATE orders SET status = %s, rider_id = %s, paid_at = CASE WHEN %s THEN now() END"
-            " WHERE id = %s",
-            (status, rider, paid, order_id),
-        )
-        return order_id
-
-    def read(self, order_id: str, actor: dict):
-        return self.client.get(f"/api/orders/{order_id}", headers=bearer(actor["token"]))
-
-    def move(self, order_id: str, status: str, actor: dict):
-        return self.client.post(
-            f"/api/orders/{order_id}/status",
-            json={"status": status},
-            headers=bearer(actor["token"]),
-        )
-
-    def saved(self, order_id: str) -> str:
-        return self.db.execute("SELECT status FROM orders WHERE id = %s", (order_id,)).fetchone()[0]
-
-    def events(self, order_id: str) -> list[tuple[str, str]]:
-        return self.db.execute(
-            "SELECT event, actor_role FROM order_events WHERE order_id = %s ORDER BY id", (order_id,)
-        ).fetchall()
-
-
-@pytest.fixture
-def world(client, db, actors) -> World:
-    return World(client, db, actors)
-
-
-@pytest.fixture
-def strangers(client) -> dict:
-    body = {"riders": 1, "restaurants": 1, "customers": 1}
-    actors = client.post("/api/eval/actors", json=body).json()
-    return {kind: group[0] for kind, group in actors.items()}
 
 
 # Creating

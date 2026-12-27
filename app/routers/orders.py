@@ -2,12 +2,16 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.auth import CurrentUser, User, require_role
+from app.connections import redis
 from app.errors import AppError, ErrorResponse
 from app.order_rules import OrderStatus
 from app.orders import Order, OrderRequest, change_status, create_order, read_order
+from app.rate_limit import limit_user
+from app.stream import track
 
 router = APIRouter(
     prefix="/api/orders",
@@ -21,7 +25,10 @@ class StatusRequest(BaseModel):
 
 
 @router.post(
-    "", status_code=201, responses={status: {"model": ErrorResponse} for status in (400, 409)}
+    "",
+    status_code=201,
+    dependencies=[Depends(limit_user("orders"))],
+    responses={status: {"model": ErrorResponse} for status in (400, 409, 429)},
 )
 async def create(
     body: OrderRequest,
@@ -52,7 +59,34 @@ async def read(order_id: UUID, user: User) -> Order:
     return await read_order(order_id, user)
 
 
-@router.post("/{order_id}/status", responses={409: {"model": ErrorResponse}})
+@router.get(
+    "/{order_id}/track",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}, "description": "Server-Sent Events"}},
+)
+async def track_order(order_id: UUID, user: User) -> StreamingResponse:
+    """Follow an order live, as Server-Sent Events.
+
+    - `snapshot`: the whole order, sent at once
+    - `status`: the whole order, each time its status, rider or payment changes
+    - `location`: `rider_location` and `eta_minutes`, each time the rider moves
+    - `end`: the order was delivered or cancelled, so don't reconnect
+
+    A stream lasts up to 280 seconds. If there was no `end`, connect again for a new snapshot.
+    """
+    order = await read_order(order_id, user)  # refuses strangers before the stream starts
+    return StreamingResponse(
+        track(redis, order, user),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post(
+    "/{order_id}/status",
+    dependencies=[Depends(limit_user("orders"))],
+    responses={status: {"model": ErrorResponse} for status in (409, 429)},
+)
 async def set_status(order_id: UUID, body: StatusRequest, user: User) -> Order:
     """Move an order to its next status.
 

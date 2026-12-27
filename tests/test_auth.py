@@ -8,8 +8,8 @@ import pytest
 from app.auth import CurrentUser, create_token, require_role
 from app.config import settings
 from app.errors import AppError
-from conftest import assert_error, bearer
 from seed_admin import AdminSettings, seed_admin
+from world import assert_error, bearer
 
 PASSWORD = "correct horse battery"
 

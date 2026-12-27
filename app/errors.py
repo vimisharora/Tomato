@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg import DataError
+from psycopg_pool import PoolTimeout
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
@@ -82,6 +83,13 @@ def add_error_handlers(app: FastAPI) -> None:
         # Text that Postgres can't store, such as a zero byte
         logger.warning("Postgres refused a value on %s", request.url.path, exc_info=exc)
         return error_response(422, "VALIDATION_ERROR", "The request has a value that can't be stored")
+
+    @app.exception_handler(PoolTimeout)
+    async def handle_overload(request: Request, exc: PoolTimeout) -> JSONResponse:
+        logger.error("No database connection was free for %s", request.url.path)
+        return error_response(
+            503, "OVERLOADED", "The server is busy. Try again soon", headers={"Retry-After": "2"}
+        )
 
     @app.exception_handler(HTTPException)
     async def handle_http_error(request: Request, exc: HTTPException) -> JSONResponse:

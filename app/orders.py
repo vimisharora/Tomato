@@ -1,6 +1,7 @@
 """Creating orders, reading them and changing their status."""
 
 import hashlib
+import logging
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
@@ -10,12 +11,20 @@ from psycopg import AsyncConnection
 from psycopg.errors import ForeignKeyViolation
 from psycopg.rows import DictRow, dict_row
 from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, StringConstraints
+from redis.exceptions import RedisError
 
+from app import queue, tracking
 from app.auth import CurrentUser, unauthorized
-from app.connections import pool
+from app.connections import pool, redis
+from app.dispatch import dispatch_message, slot_freed_message
 from app.errors import AppError
+from app.eta import eta_minutes
+from app.events import add_event
 from app.geo import Location
+from app.locations import RiderLocation, rider_location
 from app.order_rules import OrderStatus, is_legal, roles_for
+
+logger = logging.getLogger(__name__)
 
 CENT = Decimal("0.01")
 
@@ -36,8 +45,15 @@ class OrderItem(BaseModel):
 
 class OrderRequest(BaseModel):
     restaurant_id: UUID
-    items: Annotated[list[OrderItem], Field(min_length=1, max_length=100)]
-    dropoff: Location
+    items: Annotated[
+        list[OrderItem],
+        Field(
+            min_length=1,
+            max_length=100,
+            examples=[[{"name": "Masala dosa", "quantity": 2, "price": 120}]],
+        ),
+    ]
+    dropoff: Annotated[Location, Field(examples=[{"lat": 12.98, "lng": 77.6}])]
 
     def total(self) -> Decimal:
         return sum((item.price * item.quantity for item in self.items), Decimal(0))
@@ -54,7 +70,13 @@ class Order(BaseModel):
     restaurant_id: UUID
     rider_id: UUID | None
     items: list[OrderItem]
+    pickup: Annotated[Location, Field(description="Where the restaurant is")]
     dropoff: Location | None
+    rider_location: RiderLocation | None = None
+    eta_minutes: Annotated[
+        float | None,
+        Field(description="Minutes until delivery. Null until a rider is on the way"),
+    ] = None
     paid_at: datetime | None
     refund_due: bool
     created_at: datetime
@@ -141,7 +163,7 @@ async def read_order(order_id: UUID, user: CurrentUser) -> Order:
     async with pool.connection() as conn:
         order = await _load(conn, order_id)
     _check_access(order.model_dump(), user)
-    return order
+    return await _with_tracking(order)
 
 
 async def change_status(order_id: UUID, new: OrderStatus, user: CurrentUser) -> Order:
@@ -154,8 +176,38 @@ async def change_status(order_id: UUID, new: OrderStatus, user: CurrentUser) -> 
             "UPDATE orders SET status = %s, refund_due = %s, updated_at = now() WHERE id = %s",
             (new, new == "CANCELLED" and order["paid_at"] is not None, order_id),
         )
+        if new == "READY":
+            await conn.execute(
+                "UPDATE orders SET ready_at = now(), dispatch_due_at = now() WHERE id = %s",
+                (order_id,),
+            )
+        elif new == "DELIVERED":
+            await conn.execute("UPDATE riders SET load = load - 1 WHERE id = %s", (user.id,))
         await add_event(conn, order_id, new, user)
-        return await _load(conn, order_id)
+        changed = await _load(conn, order_id)
+
+    # Only after the commit, so the worker and the trackers see the new status
+    if new == "READY":
+        await queue.publish_or_log(dispatch_message(order_id))
+    elif new == "DELIVERED":
+        await queue.publish_or_log(slot_freed_message(user.id))
+    await tracking.order_changed(redis, order_id)
+    return await _with_tracking(changed)
+
+
+async def _with_tracking(order: Order) -> Order:
+    """Add the rider's position and the ETA while the order is on its way."""
+    if order.rider_id is None or order.status not in ("READY", "PICKED_UP"):
+        return order
+    try:
+        order.rider_location = await rider_location(redis, order.rider_id)
+    except RedisError:
+        logger.exception("Could not read the rider's position")
+        return order
+    order.eta_minutes = eta_minutes(
+        order.status, order.rider_location, order.pickup, order.dropoff
+    )
+    return order
 
 
 def _check_access(order: DictRow, user: CurrentUser) -> None:
@@ -181,17 +233,12 @@ def _check_move(order: DictRow, new: OrderStatus, user: CurrentUser) -> None:
         raise AppError(409, "PAYMENT_REQUIRED", "The order can't be accepted until it is paid")
 
 
-async def add_event(
-    conn: AsyncConnection, order_id: UUID, event: str, actor: CurrentUser
-) -> None:
-    await conn.execute(
-        "INSERT INTO order_events (order_id, event, actor_id, actor_role) VALUES (%s, %s, %s, %s)",
-        (order_id, event, actor.id, actor.role),
-    )
-
-
 async def _fetch(conn: AsyncConnection, order_id: UUID, lock: bool = False) -> DictRow:
-    query = "SELECT * FROM orders WHERE id = %s" + (" FOR UPDATE" if lock else "")
+    query = (
+        "SELECT orders.*, restaurants.lat AS pickup_lat, restaurants.lng AS pickup_lng"
+        " FROM orders JOIN restaurants ON restaurants.id = orders.restaurant_id"
+        " WHERE orders.id = %s"
+    ) + (" FOR UPDATE OF orders" if lock else "")
     async with conn.cursor(row_factory=dict_row) as cursor:
         await cursor.execute(query, (order_id,))
         order = await cursor.fetchone()
@@ -211,4 +258,5 @@ async def _load(conn: AsyncConnection, order_id: UUID) -> Order:
     dropoff = None
     if order["dropoff_lat"] is not None:
         dropoff = {"lat": order["dropoff_lat"], "lng": order["dropoff_lng"]}
-    return Order(**order, items=items, dropoff=dropoff)
+    pickup = {"lat": order["pickup_lat"], "lng": order["pickup_lng"]}
+    return Order(**order, items=items, pickup=pickup, dropoff=dropoff)

@@ -2,7 +2,7 @@ import asyncio
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
@@ -12,6 +12,7 @@ from app.connections import pool
 from app.errors import AppError, ErrorResponse
 from app.geo import Location
 from app.passwords import hash_password, verify_password
+from app.rate_limit import limit_account
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -63,7 +64,12 @@ def token_response(user_id: UUID, role: Role) -> TokenResponse:
     )
 
 
-@router.post("/register", status_code=201, responses={409: {"model": ErrorResponse}})
+@router.post(
+    "/register",
+    status_code=201,
+    dependencies=[Depends(limit_account)],
+    responses={status: {"model": ErrorResponse} for status in (409, 429)},
+)
 async def register(body: RegisterRequest) -> TokenResponse:
     """Create a customer, restaurant or rider. Admins can't be created here."""
     user_id = uuid4()
@@ -89,7 +95,11 @@ async def register(body: RegisterRequest) -> TokenResponse:
     return token_response(user_id, body.role)
 
 
-@router.post("/login", responses={401: {"model": ErrorResponse}})
+@router.post(
+    "/login",
+    dependencies=[Depends(limit_account)],
+    responses={status: {"model": ErrorResponse} for status in (401, 429)},
+)
 async def login(body: LoginRequest) -> TokenResponse:
     async with pool.connection() as conn:
         cursor = await conn.execute(
