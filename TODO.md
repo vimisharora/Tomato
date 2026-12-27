@@ -9,17 +9,17 @@
 - [x] Database schema and migrations
 - [x] Auth and roles: customer, restaurant, rider, admin
 - [x] Input validation and one error format
-- [ ] Orders with idempotent creation
-- [ ] Order state machine and cancellation rules
-- [ ] Signed payment webhook
-- [ ] Rider locations and offline detection
-- [ ] Dispatch: nearest rider, 30-second offers, retries
-- [ ] Live tracking with ETA
-- [ ] AI support and delay reasons
+- [x] Orders with idempotent creation
+- [x] Order state machine and cancellation rules
+- [x] Signed payment webhook
+- [x] Rider locations and offline detection
+- [x] Dispatch: nearest rider, 30-second offers, retries
+- [x] Live tracking with ETA
+- [x] AI support and delay reasons
 
 ## Quality
-- [ ] Race tests for dispatch
-- [ ] Simulator: 200 orders, 100 moving riders
-- [ ] Rate limiting
-- [ ] Tests in CI
-- [ ] API docs and README
+- [x] Race tests for dispatch
+- [x] Simulator: 200 orders, 100 moving riders
+- [x] Rate limiting
+- [x] Tests in CI
+- [x] API docs and README
