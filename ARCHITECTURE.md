@@ -216,7 +216,7 @@ Delay reasons don't use AI. They compare the time spent in each stage with what 
 
 ## Scale
 
-50,000 orders a day is about 0.6 a second on average. If the busiest hour is 10 times that, it is about 6 a second. The load test placed 2.5 a second against one local process, with 95% of order requests under 20 ms, so the peak has **not** been tested yet. Full results are in the [README](README.md#load-test).
+50,000 orders a day is about 0.6 a second on average. If the busiest hour is 10 times that, it is about 6 a second. The load test placed 2.5 a second on the live site without a failed request, so the peak has **not** been tested yet. Full results are in the [README](README.md#load-test).
 
 Pings are the largest load. For example, 2,000 riders would send 400 a second, or 1,200 Redis commands. That is why they stay out of Postgres.
 

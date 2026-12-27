@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Response
+from fastapi.responses import RedirectResponse
 
 from app.connections import pool, redis
 from app.errors import ErrorResponse, add_error_handlers
@@ -41,6 +42,11 @@ app.include_router(payments.router)
 app.include_router(riders.router)
 app.include_router(support.router)
 app.include_router(eval.router)
+
+
+@app.get("/", include_in_schema=False)
+async def home() -> RedirectResponse:
+    return RedirectResponse("/docs")
 
 
 @app.get("/health")

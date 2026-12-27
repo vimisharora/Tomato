@@ -12,6 +12,34 @@ Backend for a food delivery service handling 50,000 orders a day in one city. Wh
 
 **Stack:** Python, FastAPI, Postgres (Neon), Redis (Upstash), Vercel Functions and Queues, Claude API
 
+## Feature status
+
+| Requirement | Status | Where |
+|---|---|---|
+| M1 Login, four roles, validation, one error format | Done | [auth.py](app/auth.py), [errors.py](app/errors.py) |
+| M2 Order statuses and idempotent creation | Done | [orders.py](app/orders.py), [order_rules.py](app/order_rules.py) |
+| M3 Rider locations, offline after 60 seconds | Done | [locations.py](app/locations.py) |
+| M4 Dispatch, 30-second offers, safe in parallel | Done | [dispatch.py](app/dispatch.py), [worker.py](worker.py) |
+| M5 Live tracking with ETA | Done, over SSE | [stream.py](app/stream.py), [eta.py](app/eta.py) |
+| M6 Signed, idempotent payments | Done | [payments.py](app/payments.py) |
+| M7 AI support and delay reasons | Done. The live site answers from the template until a Claude API key is added | [support.py](app/support.py), [assistant.py](app/assistant.py), [delays.py](app/delays.py) |
+| G1 Tests for dispatch races | Done | [test_dispatch.py](tests/test_dispatch.py) |
+| G2 Simulator: 200 orders, 100 riders | Done | [simulate.py](scripts/simulate.py) |
+| Bonus: rate limiting | Done | [rate_limit.py](app/rate_limit.py) |
+| Bonus: batching, surge-aware assignment | Not built | |
+
+## Test access
+
+One request gives you working tokens for riders, restaurants and customers, so no password is needed:
+
+```bash
+curl -X POST https://tomato-sigma-three.vercel.app/api/eval/actors -H "Content-Type: application/json" -d '{"riders": 2, "restaurants": 1, "customers": 1, "near": {"lat": 12.97, "lng": 77.59}, "rider_capacity": 2}'
+```
+
+In the [API docs](https://tomato-sigma-three.vercel.app/docs), click **Authorize** and paste a `token`. Each token works for 24 hours.
+
+To test registering and logging in, use `POST /api/auth/register` with a name, email, password and role (restaurants also need a `location`), then `POST /api/auth/login`. An admin can't be registered this way, and the admin login isn't published here.
+
 ## How it fits together
 
 ```mermaid
@@ -177,19 +205,22 @@ python scripts/simulate.py --url https://tomato-sigma-three.vercel.app --orders 
 
 The first line runs the default 200 orders with 100 riders. `PAYMENT_WEBHOOK_SECRET` must match the server's.
 
-Result on a laptop (one server process, local Postgres and Redis), with 300 orders placed over 2 minutes and 100 moving riders:
+Results for 300 orders placed over 2 minutes with 100 moving riders. "Live" is the deployed site, tested over the internet. "Local" is one server process on a laptop.
 
-| Measure | Result |
-|---|---|
-| Orders delivered | 300 of 300 |
-| Orders given to two riders | 0 |
-| Riders over capacity | 0 |
-| Offers left to expire on purpose | 41 |
-| Failed requests | 0 |
-| `READY` until the rider sees the offer | 1.1 s typical, 2.1 s at most. Riders look every 2 s |
-| Create an order, 95th percentile | 20 ms |
-| Accept an offer, 95th percentile | 13 ms |
-| Location ping, 95th percentile | 38 ms |
+| Measure | Live | Local |
+|---|---|---|
+| Orders delivered | 300 of 300 | 300 of 300 |
+| Orders given to two riders | 0 | 0 |
+| Riders over capacity | 0 | 0 |
+| Failed requests | 0 | 0 |
+| Offers left to expire on purpose | 37 | 41 |
+| `READY` until the rider sees the offer, typical | 1.4 s | 1.1 s |
+| `READY` until the rider sees the offer, longest | 2.5 s | 2.1 s |
+| Create an order, 95th percentile | 226 ms | 20 ms |
+| Accept an offer, 95th percentile | 175 ms | 13 ms |
+| Location ping, 95th percentile | 305 ms | 38 ms |
+
+Riders look for offers every 2 seconds, which is part of the time to see one. The slowest single live request was a ping that took 5.6 s.
 
 ## Assumptions
 
@@ -202,6 +233,23 @@ Result on a laptop (one server process, local Postgres and Redis), with 300 orde
 | A paid order that is cancelled gets `refund_due: true` | Sending the refund is outside this project |
 | Prices come from the request, in whole currency units | There is no menu in the brief |
 | A rider who goes silent after accepting keeps the order, and admins see `rider_offline` once it is late | They may be carrying the food |
+
+## AI usage log
+
+I built this with Claude Code (Claude Opus 5.6). Most of the code was written by Claude. I made the product decisions, set up the services, and tested each stage on Vercel.
+
+| Date | Stage | What Claude did | What I did |
+|---|---|---|---|
+| 25 Dec | Planning | Asked questions about the brief and split it into small tasks | Chose the stack and hosting, and set rules such as the ETA formula and the 20-second retry |
+| 25 Dec | Setup: health check, Docker, Postgres, Redis | Suggested the code and checked each step | Added the code, created the Vercel, Neon and Upstash services, and deployed |
+| 26 Dec | Queue worker | Edited the code and helped find a failed deployment | Fixed the Vercel settings and confirmed delayed messages live |
+| 26 Dec | Database, login and roles | Wrote the code and tests | Practised row locks in Postgres, fixed the build settings, tested the preview and merged |
+| 26 Dec | Orders and status rules | Wrote the code and tests | Decided the payment and cancellation rules, then committed the work |
+| 27 Dec | Payments, dispatch, tracking, AI support, rate limits, simulator, documents | Wrote the code, tests and documents, ran the load tests, pushed and merged | Decided the rules, set the secrets and tested the preview |
+
+**How the AI's work was checked:** automated tests, and nine deliberate breaks to the locks and checks to confirm the tests notice. One break wasn't caught at first, so a test was added for it.
+
+**AI inside the product:** support answers can use the Claude API. See [AI support](#ai-support).
 
 ## Known limits
 

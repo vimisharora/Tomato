@@ -69,3 +69,8 @@ def test_database_allows_one_live_and_one_accepted_offer(db, actors, status):
     offer(first, status)
     with pytest.raises(UniqueViolation):
         offer(second, status)
+
+
+def test_home_opens_the_docs(client):
+    response = client.get("/", follow_redirects=False)
+    assert (response.status_code, response.headers["location"]) == (307, "/docs")
